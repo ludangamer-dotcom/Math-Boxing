@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Math Boxing Game - 2 Players</title>
+<style>
+  body {
+    background: #222;
+    color: white;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    text-align: center;
+    margin: 0;
+    overflow: hidden;
+  }
+  canvas {
+    background: #444;
+    display: block;
+    margin: 20px auto;
+    border: 3px solid #222;
+  }
+  #answers {
+    margin-top: 10px;
+  }
+  button.answer-btn {
+    background: #eee;
+    border: none;
+    padding: 10px 20px;
+    margin: 0 10px;
+    font-size: 18px;
+    cursor: pointer;
+    border-radius: 5px;
+    color: #222;
+    transition: background 0.3s;
+  }
+  button.answer-btn:hover {
+    background: #ccc;
+  }
+  #gameOver {
+    font-size: 32px;
+    margin-top: 20px;
+    color: #f33;
+  }
+  #turnIndicator {
+    font-size: 20px;
+    margin-top: 10px;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+
+<h1>Math Boxing Game - 2 Players</h1>
+<canvas id="gameCanvas" width="800" height="400"></canvas>
+
+<div id="turnIndicator"></div>
+<div id="question" style="font-size:24px; margin-top:10px;"></div>
+<div id="answers"></div>
+<div id="timerBar" style="width: 800px; height: 20px; background: #555; margin: 10px auto; border-radius: 10px; overflow: hidden;">
+  <div id="timerFill" style="height: 100%; width: 100%; background: #4caf50;"></div>
+</div>
+
+<div id="gameOver"></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const questionDiv = document.getElementById('question');
+  const answersDiv = document.getElementById('answers');
+  const timerFill = document.getElementById('timerFill');
+  const gameOverDiv = document.getElementById('gameOver');
+  const turnIndicator = document.getElementById('turnIndicator');
+
+  const maxHearts = 10;
+  let player1Hearts = maxHearts;
+  let player2Hearts = maxHearts;
+  let difficulty = 1;
+  let baseTime = 10;
+  let timeIncrease = 3;
+  let timeLimit = baseTime;
+  let timeLeft = timeLimit;
+  let timerInterval = null;
+  let gameActive = true;
+
+  // Lutadores simples (retângulos) e corações (círculos)
+  const fighterWidth = 80;
+  const fighterHeight = 120;
+
+  // Posições dos lutadores
+  const player1Pos = { x: 150, y: 250 };
+  const player2Pos = { x: 570, y: 250 };
+
+  // Estado de animação dos lutadores
+  let player1State = 'idle'; // 'idle', 'punch', 'celebrate'
+  let player2State = 'idle';
+  let animationTimer = 0;
+
+  // Pergunta atual
+  let currentQuestion = '';
+  let correctAnswer = 0;
+  let answerOptions = [];
+
+  // Controle de turno: 1 para jogador 1, 2 para jogador 2
+  let currentPlayerTurn = 1;
+
+  // Carrega a imagem de fundo
+  const backgroundImage = new Image();
+  backgroundImage.src = 'https://cdna.artstation.com/p/assets/images/images/054/473/906/large/andre-antunes-ringue-003.jpg?1664629632';
+
+  // Função para gerar perguntas
+  function generateQuestion(difficulty) {
+    if (difficulty <= 3) {
+      let a = Math.floor(Math.random() * 10 * difficulty) + 1;
+      let b = Math.floor(Math.random() * 10 * difficulty) + 1;
+      let ops = ['+', '-', '*', '/'];
+      let op = ops[Math.floor(Math.random() * ops.length)];
+      let question, answer;
+      switch (op) {
+        case '+':
+          question = `${a} + ${b} = ?`;
+          answer = a + b;
+          break;
+        case '-':
+          question = `${a + b} - ${a} = ?`;
+          answer = b;
+          break;
+        case '*':
+          question = `${a} × ${b} = ?`;
+          answer = a * b;
+          break;
+        case '/':
+          let divisor = Math.floor(Math.random() * 9) + 1;
+          let dividend = divisor * (Math.floor(Math.random() * 9) + 1);
+          question = `${dividend} ÷ ${divisor} = ?`;
+          answer = dividend / divisor;
+          break;
+      }
+      return { question, answer };
+    } else {
+      let x = Math.floor(Math.random() * 10) + 1;
+      let a = Math.floor(Math.random() * 5) + 1;
+      let b = Math.floor(Math.random() * 10) + 1;
+      let c = a * x + b;
+      let question = `${a}x + ${b} = ${c}`;
+      let answer = x;
+      return { question, answer };
+    }
+  }
+
+  // Função para criar opções de resposta
+  function createAnswerOptions(correct) {
+    let options = [correct];
+    while (options.length < 3) {
+      let wrong = correct + Math.floor(Math.random() * 21) - 10;
+      if (wrong !== correct && wrong >= 0 && !options.includes(wrong)) {
+        options.push(wrong);
+      }
+    }
+    return options.sort(() => Math.random() - 0.5);
+  }
+
+  // Atualiza a pergunta e respostas na tela para o jogador atual
+  function updateQuestion() {
+    const q = generateQuestion(difficulty);
+    currentQuestion = q.question;
+    correctAnswer = q.answer;
+    answerOptions = createAnswerOptions(correctAnswer);
+
+    questionDiv.textContent = currentQuestion;
+    answersDiv.innerHTML = '';
+    answerOptions.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.className = 'answer-btn';
+      btn.textContent = opt;
+      btn.onclick = () => answerSelected(opt);
+      answersDiv.appendChild(btn);
+    });
+
+    timeLimit = baseTime + difficulty * timeIncrease;
+    timeLeft = timeLimit;
+    updateTimerBar();
+
+    turnIndicator.textContent = `Vez do Jogador ${currentPlayerTurn}`;
+  }
+
+  // Atualiza barra do temporizador
+  function updateTimerBar() {
+    timerFill.style.width = (timeLeft / timeLimit * 100) + '%';
+    if (timeLeft / timeLimit < 0.3) {
+      timerFill.style.background = '#f44336'; // vermelho
+    } else if (timeLeft / timeLimit < 0.6) {
+      timerFill.style.background = '#ff9800'; // laranja
+    } else {
+      timerFill.style.background = '#4caf50'; // verde
+    }
+  }
+
+  // Quando o jogador escolhe uma resposta
+  function answerSelected(selected) {
+    if (!gameActive) return;
+
+    gameActive = false;
+
+    if (selected === correctAnswer) {
+      // Jogador atual acerta, o adversário perde coração e jogador atual soca
+      if (currentPlayerTurn === 1) {
+        player2Hearts--;
+        player1State = 'punch';
+        player2State = 'idle';
+      } else {
+        player1Hearts--;
+        player2State = 'punch';
+        player1State = 'idle';
+      }
+    } else {
+      // Jogador atual erra, perde coração e adversário soca
+      if (currentPlayerTurn === 1) {
+        player1Hearts--;
+        player2State = 'punch';
+        player1State = 'idle';
+      } else {
+        player2Hearts--;
+        player1State = 'punch';
+        player2State = 'idle';
+      }
+    }
+    animationTimer = 0;
+  }
+
+  // Desenha corações
+  function drawHearts(x, y, hearts) {
+    for (let i = 0; i < maxHearts; i++) {
+      ctx.beginPath();
+      ctx.fillStyle = i < hearts ? 'red' : 'black';
+      ctx.arc(x + i * 20, y, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Desenha lutador simples (retângulo + animação básica)
+  function drawFighter(x, y, state, facingRight = true) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (!facingRight) ctx.scale(-1, 1);
+
+    // Corpo
+    ctx.fillStyle = '#222';
+    ctx.fillRect(-fighterWidth/2, -fighterHeight, fighterWidth, fighterHeight);
+
+    // Cabeça
+    ctx.fillStyle = '#f1c27d';
+    ctx.beginPath();
+    ctx.ellipse(0, -fighterHeight - 30, 30, 40, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animação simples: soco = braço estendido
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+
+    if (state === 'idle') {
+      // Braços para baixo
+      ctx.beginPath();
+      ctx.moveTo(-20, -fighterHeight + 20);
+      ctx.lineTo(-50, -fighterHeight + 80);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(20, -fighterHeight + 20);
+      ctx.lineTo(50, -fighterHeight + 80);
+      ctx.stroke();
+    } else if (state === 'punch') {
+      // Braço direito estendido (soco)
+      ctx.beginPath();
+      ctx.moveTo(20, -fighterHeight + 20);
+      ctx.lineTo(90, -fighterHeight + 20);
+      ctx.stroke();
+
+      // Braço esquerdo normal
+      ctx.beginPath();
+      ctx.moveTo(-20, -fighterHeight + 20);
+      ctx.lineTo(-50, -fighterHeight + 80);
+      ctx.stroke();
+    } else if (state === 'celebrate') {
+      // Braços para cima
+      ctx.beginPath();
+      ctx.moveTo(-20, -fighterHeight + 20);
+      ctx.lineTo(-50, -fighterHeight - 20);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(20, -fighterHeight + 20);
+      ctx.lineTo(50, -fighterHeight - 20);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Atualiza animações e estado do jogo
+  function update(deltaTime) {
+    if (!gameActive) {
+      animationTimer += deltaTime;
+      if (animationTimer > 500) { // duração do soco
+        if (player1State === 'punch') player1State = 'idle';
+        if (player2State === 'punch') player2State = 'idle';
+
+        // Verifica fim de jogo
+        if (player1Hearts <= 0 || player2Hearts <= 0) {
+          gameActive = false;
+          player1State = player2State = 'idle';
+          if (player1Hearts <= 0) {
+            player2State = 'celebrate';
+            gameOverDiv.textContent = 'PLAYER 2 VENCEU!';
+          } else {
+            player1State = 'celebrate';
+            gameOverDiv.textContent = 'PLAYER 1 VENCEU!';
+          }
+          clearInterval(timerInterval);
+          turnIndicator.textContent = '';
+          questionDiv.textContent = '';
+          answersDiv.innerHTML = '';
+          return;
+        }
+
+        // Alterna o turno para o outro jogador
+        currentPlayerTurn = currentPlayerTurn === 1 ? 2 : 1;
+        difficulty++;
+        updateQuestion();
+        gameActive = true;
+      }
+    } else {
+      timeLeft -= deltaTime / 1000;
+      if (timeLeft <= 0) {
+        // Jogador atual perde coração por não responder a tempo
+        if (currentPlayerTurn === 1) {
+          player1Hearts--;
+        } else {
+          player2Hearts--;
+        }
+        // Alterna turno e atualiza pergunta
+        currentPlayerTurn = currentPlayerTurn === 1 ? 2 : 1;
+        difficulty++;
+        updateQuestion();
+      }
+      updateTimerBar();
+    }
+  }
+
+  // Desenha tudo no canvas
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Desenha a imagem de fundo (quando carregada)
+    if (backgroundImage.complete) {
+      ctx.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+    } else {
+      // Caso a imagem ainda não tenha carregado, desenha um fundo cinza
+      ctx.fillStyle = '#888';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Corda do ringue
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(100, 200 + i * 40);
+      ctx.lineTo(700, 200 + i * 40);
+      ctx.stroke();
+    }
+
+    // Desenha lutadores
+    drawFighter(player1Pos.x, player1Pos.y, player1State, true);
+    drawFighter(player2Pos.x, player2Pos.y, player2State, false);
+
+    // Desenha corações
+    drawHearts(50, 50, player1Hearts);
+    drawHearts(700, 50, player2Hearts);
+  }
+
+  // Loop principal
+  let lastTime = 0;
+  function gameLoop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const deltaTime = timestamp - lastTime;
+    lastTime = timestamp;
+
+    update(deltaTime);
+    draw();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // Inicializa o jogo
+  updateQuestion();
+  timerInterval = setInterval(() => {
+    if (gameActive) {
+      timeLeft -= 0.1;
+      if (timeLeft < 0) timeLeft = 0;
+      updateTimerBar();
+    }
+  }, 100);
+
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+
+</body>
+</html>
